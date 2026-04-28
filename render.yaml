@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: investigador
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: DATABASE_URL
+        value: sqlite:///./data/investigador.db
+      - key: DEBUG
+        value: "false"

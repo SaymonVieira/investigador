@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Investigador — Mapa de Discrepâncias</title>
+
+    <!-- Leaflet CSS (local) -->
+    <link rel="stylesheet" href="/static/lib/leaflet.css">
+
+    <style>
+        * { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a0f; color: #fff; }
+
+        #map { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 0; }
+
+        .panel {
+            position: fixed; top: 0; left: 0; width: 380px; height: 100vh; z-index: 1000;
+            background: rgba(15,15,20,0.95); backdrop-filter: blur(20px);
+            border-right: 1px solid rgba(255,255,255,0.08); overflow-y: auto;
+            transition: transform 0.3s ease;
+        }
+        .panel.collapsed { transform: translateX(-340px); }
+        .panel::-webkit-scrollbar { width: 4px; }
+        .panel::-webkit-scrollbar-track { background: transparent; }
+        .panel::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 4px; }
+
+        .panel-toggle {
+            position: fixed; top: 16px; left: 388px; z-index: 1001;
+            width: 36px; height: 36px; background: rgba(15,15,20,0.9);
+            border: 1px solid rgba(255,255,255,0.1); border-radius: 8px;
+            color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center;
+            transition: all 0.3s ease;
+        }
+        .panel.collapsed ~ .panel-toggle { left: 48px; }
+
+        .disc-card {
+            background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.06);
+            border-radius: 12px; padding: 16px; margin-bottom: 10px; cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .disc-card:hover { background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.12); transform: translateX(4px); }
+
+        .severity-bar { height: 4px; border-radius: 2px; background: rgba(255,255,255,0.1); overflow: hidden; margin-top: 8px; }
+        .severity-fill { height: 100%; border-radius: 2px; transition: width 0.6s ease; }
+
+        .stat-card {
+            background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.06);
+            border-radius: 12px; padding: 16px; text-align: center;
+        }
+
+        .filter-btn {
+            padding: 6px 14px; border-radius: 20px; font-size: 12px; font-weight: 500;
+            border: 1px solid rgba(255,255,255,0.1); background: transparent;
+            color: rgba(255,255,255,0.6); cursor: pointer; transition: all 0.2s ease;
+        }
+        .filter-btn:hover { border-color: rgba(255,255,255,0.3); color: #fff; }
+        .filter-btn.active { background: rgba(239,68,68,0.2); border-color: rgba(239,68,68,0.5); color: #fca5a5; }
+
+        .loading-pulse { animation: pulse 2s cubic-bezier(0.4,0,0.6,1) infinite; }
+        @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.5; } }
+
+        .leaflet-popup-content-wrapper { background: rgba(15,15,20,0.95) !important; color: #fff !important; border-radius: 12px !important; border: 1px solid rgba(255,255,255,0.1) !important; }
+        .leaflet-popup-tip { background: rgba(15,15,20,0.95) !important; }
+        .leaflet-popup-content { margin: 12px 16px !important; font-size: 13px; }
+
+        .text-xs { font-size: 11px; }
+        .text-sm { font-size: 13px; }
+        .text-lg { font-size: 18px; }
+        .text-xl { font-size: 22px; }
+        .font-bold { font-weight: 700; }
+        .font-medium { font-weight: 500; }
+        .font-semibold { font-weight: 600; }
+        .p-4 { padding: 16px; }
+        .p-5 { padding: 20px; }
+        .px-4 { padding-left: 16px; padding-right: 16px; }
+        .pb-3 { padding-bottom: 12px; }
+        .pb-4 { padding-bottom: 16px; }
+        .pb-6 { padding-bottom: 24px; }
+        .mt-1 { margin-top: 4px; }
+        .mt-2 { margin-top: 8px; }
+        .mt-3 { margin-top: 12px; }
+        .mb-1 { margin-bottom: 4px; }
+        .mb-3 { margin-bottom: 12px; }
+        .gap-2 { gap: 8px; }
+        .gap-3 { gap: 12px; }
+        .flex { display: flex; }
+        .grid { display: grid; }
+        .grid-cols-3 { grid-template-columns: repeat(3, 1fr); }
+        .items-center { align-items: center; }
+        .items-start { align-items: flex-start; }
+        .justify-between { justify-content: space-between; }
+        .justify-center { justify-content: center; }
+        .flex-1 { flex: 1; }
+        .flex-shrink-0 { flex-shrink: 0; }
+        .flex-wrap { flex-wrap: wrap; }
+        .min-w-0 { min-width: 0; }
+        .text-center { text-align: center; }
+        .border-b { border-bottom: 1px solid rgba(255,255,255,0.05); }
+        .w-full { width: 100%; }
+        .inline-flex { display: inline-flex; }
+        .rounded-full { border-radius: 9999px; }
+        .rounded-xl { border-radius: 12px; }
+        .rounded-lg { border-radius: 8px; }
+        .line-clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+        .tracking-wider { letter-spacing: 0.05em; }
+        .uppercase { text-transform: uppercase; }
+        .leading-snug { line-height: 1.375; }
+        .transition-all { transition: all 0.2s ease; }
+
+        .text-white\/90 { color: rgba(255,255,255,0.9); }
+        .text-white\/50 { color: rgba(255,255,255,0.5); }
+        .text-white\/40 { color: rgba(255,255,255,0.4); }
+        .text-white\/30 { color: rgba(255,255,255,0.3); }
+        .text-white\/20 { color: rgba(255,255,255,0.2); }
+        .text-red-400 { color: #f87171; }
+        .text-amber-400 { color: #fbbf24; }
+        .text-emerald-400 { color: #34d399; }
+        .text-red-300 { color: #fca5a5; }
+        .text-blue-300 { color: #93c5fd; }
+        .bg-red-500\/20 { background: rgba(239,68,68,0.2); }
+        .bg-amber-500\/20 { background: rgba(245,158,11,0.2); }
+        .bg-emerald-500\/20 { background: rgba(16,185,129,0.2); }
+        .bg-blue-500\/20 { background: rgba(59,130,246,0.2); }
+        .border-red-500\/30 { border: 1px solid rgba(239,68,68,0.3); }
+        .border-amber-500\/30 { border: 1px solid rgba(245,158,11,0.3); }
+        .border-emerald-500\/30 { border: 1px solid rgba(16,185,129,0.3); }
+        .border-blue-500\/30 { border: 1px solid rgba(59,130,246,0.3); }
+        .bg-red-500 { background: #ef4444; }
+        .bg-amber-500 { background: #f59e0b; }
+        .bg-emerald-500 { background: #10b981; }
+        .bg-blue-500 { background: #3b82f6; }
+
+        @media (max-width: 768px) {
+            .panel { width: 100%; height: 50vh; top: auto; bottom: 0; border-right: none; border-top: 1px solid rgba(255,255,255,0.08); }
+            .panel-toggle { display: none; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="map"></div>
+
+    <div class="panel" id="panel">
+        <div class="p-5 border-b">
+            <div class="flex items-center gap-3 mb-1">
+                <div style="width:32px;height:32px;border-radius:8px;background:rgba(239,68,68,0.2);display:flex;align-items:center;justify-content:center">
+                    <span style="font-size:18px">🔍</span>
+                </div>
+                <h1 style="font-size:18px;font-weight:700;letter-spacing:-0.02em">Investigador</h1>
+            </div>
+            <p class="text-xs text-white\/40" style="margin-top:4px">Cruzamento de dados públicos — recalls, contratos, anomalias</p>
+        </div>
+
+        <div class="p-4 grid grid-cols-3 gap-2" id="stats-container">
+            <div class="stat-card">
+                <div class="text-xl font-bold text-red-400" id="stat-total">—</div>
+                <div class="text-xs text-white\/40 uppercase tracking-wider" style="margin-top:4px">Discrepâncias</div>
+            </div>
+            <div class="stat-card">
+                <div class="text-xl font-bold text-amber-400" id="stat-alta">—</div>
+                <div class="text-xs text-white\/40 uppercase tracking-wider" style="margin-top:4px">Alta</div>
+            </div>
+            <div class="stat-card">
+                <div class="text-xl font-bold text-emerald-400" id="stat-recalls">—</div>
+                <div class="text-xs text-white\/40 uppercase tracking-wider" style="margin-top:4px">Recalls</div>
+            </div>
+        </div>
+
+        <div class="px-4 pb-3">
+            <div class="flex gap-2 flex-wrap">
+                <button class="filter-btn active" onclick="setFilter('all', this)">Todos</button>
+                <button class="filter-btn" onclick="setFilter('recall', this)">Recalls</button>
+                <button class="filter-btn" onclick="setFilter('contract', this)">Contratos</button>
+                <button class="filter-btn" onclick="setFilter('drug', this)">Remédios</button>
+            </div>
+        </div>
+
+        <div class="px-4 pb-3">
+            <button onclick="collectData()" id="collect-btn"
+                class="w-full rounded-xl text-sm font-medium flex items-center justify-center gap-2"
+                style="padding:10px 16px;background:rgba(239,68,68,0.2);border:1px solid rgba(239,68,68,0.3);color:#fca5a5;cursor:pointer;transition:all 0.2s">
+                <span>📡</span> Coletar dados da FDA
+            </button>
+        </div>
+
+        <div class="px-4 pb-4">
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="text-xs font-semibold text-white\/50 uppercase tracking-wider">Discrepâncias</h2>
+                <span class="text-xs text-white\/30" id="disc-count"></span>
+            </div>
+            <div id="discrepancies-list">
+                <div class="text-center text-white\/30 text-sm loading-pulse" style="padding:32px 0">
+                    Carregando dados...
+                </div>
+            </div>
+        </div>
+
+        <div class="px-4" style="padding-bottom:24px">
+            <div class="text-xs text-white\/20" style="display:flex;flex-direction:column;gap:4px">
+                <div>📡 <span class="text-white\/40">FDA API</span> — Recalls de remédios, alimentos, dispositivos</div>
+                <div>⏳ <span class="text-white\/30">ANVISA</span> — Scraping pendente</div>
+                <div>⏳ <span class="text-white\/30">DataSUS</span> — Mortalidade hospitalar</div>
+                <div>⏳ <span class="text-white\/30">Transparência</span> — Contratos governamentais</div>
+            </div>
+        </div>
+    </div>
+
+    <button class="panel-toggle" onclick="togglePanel()" title="Toggle panel">
+        <span id="toggle-icon">◀</span>
+    </button>
+
+    <!-- Leaflet JS (local) -->
+    <script src="/static/lib/leaflet.js"></script>
+
+    <script>
+        const map = L.map('map', { center: [-14, -50], zoom: 4, zoomControl: false, attributionControl: false });
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxZoom: 19 }).addTo(map);
+        L.control.zoom({ position: 'topright' }).addTo(map);
+        const markersGroup = L.layerGroup().addTo(map);
+
+        let allDiscrepancies = [];
+        let currentFilter = 'all';
+
+        async function loadData() {
+            try {
+                // Stats
+                const statsRes = await fetch('/api/stats');
+                const stats = await statsRes.json();
+                document.getElementById('stat-total').textContent = stats.total_discrepancies || 0;
+                document.getElementById('stat-alta').textContent = stats.alta_gravidade || 0;
+                document.getElementById('stat-recalls').textContent = stats.total_recalls || 0;
+
+                // Discrepâncias
+                const discRes = await fetch('/api/discrepancies');
+                const discData = await discRes.json();
+                allDiscrepancies = discData.data || [];
+                renderDiscrepancies(allDiscrepancies);
+
+                // Mapa — carregar recalls geocodificados
+                const mapRes = await fetch('/api/map-data');
+                const mapData = await mapRes.json();
+                renderMarkers(mapData.features || []);
+
+            } catch (error) {
+                console.error('Erro:', error);
+                try {
+                    const statsRes = await fetch('/api/stats');
+                    const stats = await statsRes.json();
+                    document.getElementById('stat-total').textContent = stats.total_discrepancies || 0;
+                    document.getElementById('stat-alta').textContent = stats.alta_gravidade || 0;
+                    document.getElementById('stat-recalls').textContent = stats.total_recalls || 0;
+                } catch(e) {}
+                document.getElementById('discrepancies-list').innerHTML =
+                    '<div class="text-center text-white\/30 text-sm" style="padding:32px 0"><div style="font-size:24px;margin-bottom:8px">📡</div>Nenhum dado ainda. Clique em "Coletar dados da FDA".</div>';
+            }
+        }
+
+        function renderDiscrepancies(discrepancies) {
+            const container = document.getElementById('discrepancies-list');
+            const countEl = document.getElementById('disc-count');
+
+            if (!discrepancies.length) {
+                fetch('/api/recalls?category=drug').then(r => r.json()).then(data => {
+                    const recalls = data.data || [];
+                    if (recalls.length > 0) {
+                        container.innerHTML = '<div class="text-xs text-white\/40" style="margin-bottom:12px">Nenhuma discrepância detectada. Mostrando recalls FDA:</div>' +
+                            recalls.slice(0, 20).map(r => `
+                                <div class="disc-card" style="border-left: 3px solid #3b82f6;">
+                                    <div class="text-sm font-medium text-white\/90 leading-snug">${esc(r.produto).substring(0, 80)}</div>
+                                    <div class="text-xs text-white\/40" style="margin-top:4px">${esc(r.empresa)}</div>
+                                    <div class="text-xs text-white\/30" style="margin-top:4px">${esc(r.motivo).substring(0, 100)}</div>
+                                    <div class="flex items-center gap-2" style="margin-top:8px">
+                                        <span class="text-xs rounded-full bg-blue-500\/20 text-blue-300 border-blue-500\/30" style="padding:2px 8px;border:1px solid">${esc(r.classificacao)}</span>
+                                        <span class="text-xs text-white\/30">${esc(r.data_recall)}</span>
+                                    </div>
+                                </div>
+                            `).join('');
+                        countEl.textContent = recalls.length + ' recalls';
+                    } else {
+                        container.innerHTML = '<div class="text-center text-white\/30 text-sm" style="padding:32px 0"><div style="font-size:24px;margin-bottom:8px">🔍</div>Nenhum dado ainda.</div>';
+                    }
+                });
+                return;
+            }
+
+            countEl.textContent = discrepancies.length + ' itens';
+            container.innerHTML = discrepancies.map(d => {
+                const c = d.gravidade >= 7 ? 'red' : d.gravidade >= 4 ? 'amber' : 'emerald';
+                const w = (d.gravidade / 10 * 100);
+                return `
+                    <div class="disc-card" onclick="focusDisc(${d.latitude||0},${d.longitude||0})">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="flex-1 min-w-0">
+                                <div class="text-sm font-medium text-white\/90 leading-snug">${esc(d.titulo)}</div>
+                                <div class="text-xs text-white\/40" style="margin-top:4px">${esc(d.empresa||'')}</div>
+                            </div>
+                            <span class="text-xs rounded-full bg-${c}-500\/20 text-${c}-300 border-${c}-500\/30" style="padding:2px 8px;border:1px solid;flex-shrink:0">${d.gravidade}/10</span>
+                        </div>
+                        <div class="text-xs text-white\/30 line-clamp-2" style="margin-top:8px">${esc(d.descricao||'')}</div>
+                        <div class="severity-bar"><div class="severity-fill bg-${c}-500" style="width:${w}%"></div></div>
+                    </div>`;
+            }).join('');
+        }
+
+        function renderMarkers(features) {
+            markersGroup.clearLayers();
+            const bounds = [];
+            features.forEach(f => {
+                const coords = f.geometry.coordinates;
+                const props = f.properties;
+                if (!coords[0] || !coords[1]) return;
+
+                const cor = props.cor || (props.gravidade >= 7 ? '#ef4444' : props.gravidade >= 4 ? '#f59e0b' : '#3b82f6');
+                const icon = L.divIcon({ className: '', html: '<div style="width:16px;height:16px;background:'+cor+';border-radius:50%;border:2px solid rgba(255,255,255,0.3);box-shadow:0 0 8px '+cor+'80"></div>', iconSize: [16,16], iconAnchor: [8,8] });
+                L.marker([coords[1], coords[0]], { icon })
+                    .bindPopup('<div style="min-width:220px;max-width:300px"><div style="font-weight:600;margin-bottom:6px;font-size:13px">'+esc(props.titulo)+'</div><div style="font-size:11px;opacity:0.7;margin-bottom:4px"><b>Empresa:</b> '+esc(props.empresa||'N/A')+'</div><div style="font-size:11px;opacity:0.7;margin-bottom:4px"><b>Classificação:</b> '+esc(props.classificacao||'')+'</div><div style="font-size:11px;opacity:0.5">'+esc(props.descricao||'').substring(0,200)+'</div></div>')
+                    .addTo(markersGroup);
+                bounds.push([coords[1], coords[0]]);
+            });
+            // Auto-fit map to show all markers
+            if (bounds.length > 0) {
+                map.fitBounds(bounds, { padding: [50, 350], maxZoom: 6 });
+            }
+        }
+
+        function setFilter(filter, btn) {
+            currentFilter = filter;
+            document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            let filtered = filter === 'all' ? allDiscrepancies : allDiscrepancies.filter(d => d.tipo === filter);
+            renderDiscrepancies(filtered);
+            renderMarkers(filtered);
+        }
+
+        async function collectData() {
+            const btn = document.getElementById('collect-btn');
+            btn.disabled = true;
+            btn.innerHTML = '<span class="loading-pulse">⏳</span> Coletando...';
+            try {
+                const res = await fetch('/api/collect?category=drug&days=0', { method: 'POST' });
+                const data = await res.json();
+                btn.innerHTML = '<span>✅</span> ' + (data.coletados || 0) + ' recalls coletados';
+                setTimeout(() => { loadData(); btn.innerHTML = '<span>📡</span> Coletar mais dados'; btn.disabled = false; }, 2000);
+            } catch (e) {
+                btn.innerHTML = '<span>❌</span> Erro';
+                setTimeout(() => { btn.innerHTML = '<span>📡</span> Coletar dados da FDA'; btn.disabled = false; }, 3000);
+            }
+        }
+
+        function focusDisc(lat, lng) {
+            if (lat && lng) { map.flyTo([lat, lng], 8, { duration: 1 }); }
+        }
+
+        function togglePanel() {
+            const p = document.getElementById('panel');
+            const i = document.getElementById('toggle-icon');
+            p.classList.toggle('collapsed');
+            i.textContent = p.classList.contains('collapsed') ? '▶' : '◀';
+        }
+
+        function esc(t) { if (!t) return ''; const d = document.createElement('div'); d.textContent = t; return d.innerHTML; }
+
+        document.addEventListener('DOMContentLoaded', loadData);
+        if (document.readyState !== 'loading') loadData();
+    </script>
+</body>
+</html>
