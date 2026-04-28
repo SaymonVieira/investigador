@@ -9,10 +9,12 @@ from datetime import datetime
 from database import get_db, Recall, Discrepancy
 from scrapers.fda_recalls import FDARecallScraper
 from scrapers.geocoder import geocode_city
+from scrapers.transparencia import TransparenciaScraper
 from analysis.cross_checker import CrossChecker
 
 router = APIRouter()
 scraper = FDARecallScraper()
+transparencia = TransparenciaScraper()
 checker = CrossChecker()
 
 
@@ -165,6 +167,7 @@ def get_stats(db: Session = Depends(get_db)):
     total_recalls = db.query(Recall).count()
     total_discrepancies = db.query(Discrepancy).count()
     alta_gravidade = db.query(Discrepancy).filter(Discrepancy.gravidade >= 7).count()
+    total_contratos = db.query(Recall).filter(Recall.fonte == "Transparencia").count()
 
     # Última coleta
     last_recall = db.query(Recall).order_by(Recall.created_at.desc()).first()
@@ -174,13 +177,72 @@ def get_stats(db: Session = Depends(get_db)):
         "total_recalls": total_recalls,
         "total_discrepancies": total_discrepancies,
         "alta_gravidade": alta_gravidade,
+        "total_contratos": total_contratos,
         "ultima_coleta": ultima_coleta.isoformat() if ultima_coleta else None,
-        "fontes_ativas": ["FDA"],
-        "fontes_pendentes": ["ANVISA", "DataSUS", "Portal Transparência", "EMA"],
+        "fontes_ativas": ["FDA", "Portal da Transparência"],
+        "fontes_pendentes": ["ANVISA", "DataSUS", "EMA"],
     }
 
 
-@router.get("/api/map-data")
+@router.post("/api/collect-contratos")
+def collect_contratos(db: Session = Depends(get_db)):
+    """Coleta contratos do Portal da Transparência"""
+    df = transparencia.fetch_contratos(quantidade=100)
+
+    if df.empty:
+        return {"message": "Nenhum contrato encontrado", "coletados": 0}
+
+    count = 0
+    for _, row in df.iterrows():
+        recall = Recall(
+            produto=row.get("objeto", "N/A"),
+            motivo=f"Contrato: {row.get('modalidade', '')} - {row.get('situacao', '')}",
+            empresa=row.get("fornecedor", "N/A"),
+            data_recall=row.get("data", ""),
+            classificacao="Contrato",
+            pais_origem="Brasil",
+            fonte="Transparencia",
+            status=row.get("situacao", ""),
+            latitude=None,
+            longitude=None,
+        )
+        db.add(recall)
+        count += 1
+
+    db.commit()
+
+    return {
+        "message": "Coleta de contratos concluída",
+        "fonte": "Portal da Transparência",
+        "coletados": count,
+    }
+
+
+@router.get("/api/contratos")
+def get_contratos(db: Session = Depends(get_db)):
+    """Retorna contratos do banco"""
+    contratos = (
+        db.query(Recall)
+        .filter(Recall.fonte == "Transparencia")
+        .order_by(Recall.created_at.desc())
+        .limit(200)
+        .all()
+    )
+
+    return {
+        "total": len(contratos),
+        "data": [
+            {
+                "id": c.id,
+                "objeto": c.produto,
+                "fornecedor": c.empresa,
+                "motivo": c.motivo,
+                "data": c.data_recall,
+                "situacao": c.status,
+            }
+            for c in contratos
+        ],
+    }
 def get_map_data(
     min_severity: int = Query(0),
     tipo: Optional[str] = Query(None, description="recall, discrepancy, all"),
